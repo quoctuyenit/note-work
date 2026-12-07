@@ -30,8 +30,6 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
   String _expression = '';
   // Current evaluated result
   double _currentResult = 0;
-  // Tracks if user has picked an operator and calculation is pending '='
-  bool _hasPendingOperator = false;
 
   @override
   void initState() {
@@ -48,7 +46,6 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
       if (key == 'AC') {
         _expression = '';
         _currentResult = 0;
-        _hasPendingOperator = false;
       } else if (key == 'del') {
         if (_expression.isNotEmpty) {
           _expression = _expression.trimRight();
@@ -62,15 +59,12 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
             _expression = _expression.substring(0, _expression.length - 1);
           }
           _evaluate();
-          // Kiểm tra xem biểu thức còn phép tính chưa hoàn tất không
-          _hasPendingOperator = _expression.contains(RegExp(r'[\+\-×/÷]'));
         }
       } else if (key == '+' || key == '-' || key == '×' || key == 'x' || key == '/' || key == '÷') {
         final op = (key == 'x') ? '×' : (key == '÷') ? '/' : key;
         if (_expression.isEmpty) {
           if (_currentResult > 0) {
             _expression = '${_formatNum(_currentResult)} $op ';
-            _hasPendingOperator = true;
           }
           return;
         }
@@ -82,20 +76,13 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
         } else {
           _expression = '$trimmed $op ';
         }
-        _hasPendingOperator = true;
-      } else if (key == '=') {
-        _evaluate();
-        if (_currentResult >= 0) {
-          _expression = _formatNum(_currentResult);
-        }
-        _hasPendingOperator = false;
-      } else if (key == 'OK') {
+      } else if (key == 'OK' || key == '=') {
         _evaluate();
         Navigator.pop(context, _currentResult);
-      } else if (key == '000') {
+      } else if (key == '00') {
         final lastNum = _getLastNumberToken();
         if (lastNum.isNotEmpty && lastNum != '0') {
-          _expression += '000';
+          _expression += '00';
           _evaluate();
         }
       } else {
@@ -131,26 +118,70 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
         return;
       }
 
-      double current = double.tryParse(tokens[0]) ?? 0;
+      final firstVal = double.tryParse(tokens[0]);
+      if (firstVal == null) {
+        _currentResult = 0;
+        return;
+      }
+
+      // Tách biểu thức thành danh sách số và toán tử
+      // Ví dụ: 100 - 6 + 6 * 2 => numbers = [100, 6, 6, 2], ops = ['-', '+', '*']
+      final numbers = <double>[firstVal];
+      final ops = <String>[];
 
       for (int i = 1; i < tokens.length; i += 2) {
-        if (i + 1 >= tokens.length) break;
+        if (i + 1 >= tokens.length) break; // Bỏ qua toán tử đang gõ dở ở cuối
         final op = tokens[i];
-        final nextToken = tokens[i + 1];
-        final nextVal = double.tryParse(nextToken) ?? 0;
+        final val = double.tryParse(tokens[i + 1]);
+        if (val == null) break;
 
-        if (op == '+') {
-          current += nextVal;
-        } else if (op == '-') {
-          current -= nextVal;
-        } else if (op == '×' || op == 'x' || op == '*') {
-          current *= nextVal;
+        numbers.add(val);
+        ops.add(op);
+      }
+
+      if (numbers.isEmpty) {
+        _currentResult = 0;
+        return;
+      }
+
+      // Bước 1: Nhân chia trước (×, x, *, /, ÷) từ trái sang phải theo thứ tự toán học
+      final pass1Numbers = <double>[numbers[0]];
+      final pass1Ops = <String>[];
+
+      for (int i = 0; i < ops.length; i++) {
+        final op = ops[i];
+        final nextNum = numbers[i + 1];
+
+        if (op == '×' || op == 'x' || op == '*') {
+          final prev = pass1Numbers.removeLast();
+          pass1Numbers.add(prev * nextNum);
         } else if (op == '/' || op == '÷') {
-          if (nextVal != 0) current /= nextVal;
+          final prev = pass1Numbers.removeLast();
+          if (nextNum != 0) {
+            pass1Numbers.add(prev / nextNum);
+          } else {
+            pass1Numbers.add(0); // Tránh chia cho 0
+          }
+        } else {
+          pass1Ops.add(op);
+          pass1Numbers.add(nextNum);
         }
       }
 
-      _currentResult = current < 0 ? 0 : current;
+      // Bước 2: Cộng trừ sau (+, -) từ trái sang phải
+      double result = pass1Numbers[0];
+      for (int i = 0; i < pass1Ops.length; i++) {
+        final op = pass1Ops[i];
+        final nextNum = pass1Numbers[i + 1];
+
+        if (op == '+') {
+          result += nextNum;
+        } else if (op == '-') {
+          result -= nextNum;
+        }
+      }
+
+      _currentResult = result < 0 ? 0 : result;
     } catch (_) {
       // Bỏ qua lỗi trong khi đang gõ dở biểu thức
     }
@@ -258,7 +289,7 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
                               style: const TextStyle(
                                 fontSize: 26,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.pink,
+                                color: Colors.pink, 
                               ),
                             ),
                           ),
@@ -288,11 +319,8 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
       ['7', '8', '9', '/'],
       ['4', '5', '6', 'x'],
       ['1', '2', '3', '-'],
-      ['0', '000', '.', '+'],
+      ['0', '00', '.', '+'],
     ];
-
-    // Nút ở cột 5 hàng 3&4 hiển thị "=" khi đang tính và "OK" khi chỉ nhập số hoặc đã tính xong
-    final equalOrOkKey = _hasPendingOperator ? '=' : 'OK';
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -334,11 +362,11 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
                 _buildKeyButton('del', height: buttonHeight),
                 const SizedBox(height: spacing),
 
-                // Hàng 3 & 4 gộp: nút = / OK (chiều cao 2 hàng)
+                // Hàng 3 & 4 gộp: nút OK (chiều cao 2 hàng)
                 _buildKeyButton(
-                  equalOrOkKey,
+                  'OK',
                   height: (buttonHeight * 2) + spacing,
-                  isEqualOrOk: true,
+                  isOk: true,
                 ),
               ],
             ),
@@ -351,7 +379,7 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
   Widget _buildKeyButton(
     String key, {
     required double height,
-    bool isEqualOrOk = false,
+    bool isOk = false,
   }) {
     final isOperator = ['/', 'x', '-', '+'].contains(key);
     final isAc = key == 'AC';
@@ -360,15 +388,9 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
     Color bgColor;
     Color fgColor;
 
-    if (isEqualOrOk) {
-      if (key == 'OK') {
-        bgColor = Colors.pink;
-        fgColor = Colors.white;
-      } else {
-        // Dấu "="
-        bgColor = Colors.pink.shade600;
-        fgColor = Colors.white;
-      }
+    if (isOk) {
+      bgColor = Colors.pink;
+      fgColor = Colors.white;
     } else if (isOperator) {
       bgColor = Colors.pink.shade50;
       fgColor = Colors.pink.shade700;
@@ -389,7 +411,7 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
         color: bgColor,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: (isEqualOrOk || isOperator || isAc)
+          color: (isOk || isOperator || isAc)
               ? Colors.transparent
               : Colors.grey.shade300,
           width: 1,
@@ -409,12 +431,8 @@ class _CalculatorSheetState extends State<CalculatorSheet> {
                 child: Text(
                   key,
                   style: TextStyle(
-                    fontSize: key == '000'
-                        ? 16
-                        : (key == '=' || key == 'OK')
-                            ? 22
-                            : 20,
-                    fontWeight: (isOperator || isAc || isDel || isEqualOrOk)
+                    fontSize: (key == 'OK') ? 22 : 20,
+                    fontWeight: (isOperator || isAc || isDel || isOk)
                         ? FontWeight.bold
                         : FontWeight.w600,
                     color: fgColor,

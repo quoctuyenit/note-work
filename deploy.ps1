@@ -1,4 +1,4 @@
-﻿# Thiết lập UTF-8 cho console PowerShell để hiển thị đúng tiếng Việt có dấu
+# Thiết lập UTF-8 cho console PowerShell để hiển thị đúng tiếng Việt có dấu
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 if ($host.Name -eq 'ConsoleHost') {
